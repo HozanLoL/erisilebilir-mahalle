@@ -1,0 +1,3 @@
+{
+  "install": "sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true && (command -v git-lfs >/dev/null 2>&1 || (sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git-lfs)) && git lfs install && export PATH=\"$HOME/.dotnet/tools:$PATH\" && (dotnet tool list -g | grep -q '^csharpier ' || dotnet tool install -g csharpier) && (grep -qxF 'export PATH=\"$HOME/.dotnet/tools:$PATH\"' ~/.bashrc || echo 'export PATH=\"$HOME/.dotnet/tools:$PATH\"' >> ~/.bashrc)"
+}
