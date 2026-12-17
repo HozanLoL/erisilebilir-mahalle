@@ -1,0 +1,22 @@
+Erişilebilir Mahalle model kaynakları
+
+Mahalle-FBX.zip ve Erisilebilirlik-Modelleri.zip içindeki FBX dosyaları
+kullanıcının sağladığı arşivlerden alındı.
+
+Mahalle-Ofis FBX modeli Adliye Sarayı ve İlçe Sağlık Müdürlüğü için
+kullanılır. Mahalle-Marketi FBX dosyası kaynak modeller arasında
+bulunur ve mahalle sahnesine yerleştirilmez.
+
+Kamyon.fbx ve Bebek arabası.fbx kullanıcıdan alınan kaynak modellerdir.
+Kamyon büyük şantiyelerde kepçeden hafriyat alır. Bebek arabası yürüyen
+ebeveyn karakteriyle birlikte kullanılır.
+
+Mahalle sakinleri: Assets/Models/Resources/NeighborhoodModels/MaleWalkers/Adam1–Adam4.fbx. Kullanıcı tarafından sağlanan adamlr.zip içindeki yürüyüş animasyonlu modeller.
+
+Kadın mahalle sakinleri: Assets/Models/Resources/NeighborhoodModels/FemaleWalkers/Woman1–Woman2.fbx. Kullanıcının sağladığı Kadın.zip içindeki yürüyüş animasyonlu modeller.
+
+
+Kullanıcının 10.12.2026 tarihinde sağladığı modeller Assets/Models/Resources/NeighborhoodModels/UploadedModels altında saklanır: Apartman.fbx, BelediyeOtobusuUnity.fbx ve MustakilEv.fbx. Bunlar ayrıca yüklenen FBX modelleridir.
+Proje-5.zip içindeki mevsimlik çevre paketinden mahalle ortamına uygun yeşil varyantlar seçildi: Assets/Models/Resources/NeighborhoodModels/LandscapePack altında Willow_1, BirchTree_1, PineTree_1, Bush_1, Flowers, Grass ve Rock_1. Kar, sonbahar, kurumuş ağaç ve kaktüs varyantları mahalle sahnesinin iklim/şehir bağlamına uymadığı için alınmadı.
+16.12.2026 tarihinde proje ekibi tarafından sağlanan Rampali_Otobus.fbx (ve Rampa_BaseColor.png kaplaması) ile Isitme_Sag.fbx / Isitme_Sol.fbx 3B modelleri Assets/Models/Resources/NeighborhoodModels/ altında saklanmakta; çalışma zamanı ikili mesh kopyaları (6 adet .emb ve Rampa_BaseColor.png) Assets/StreamingAssets/CustomModels/ üzerinden yüklenmektedir.
+17.12.2026 tarihinde Mahalle019-FBX paketiyle sağlanan 65 yenilenmiş Blender 5.3 FBX modeli ve ortak M_EM PBR atlası (T_EM.png, T_EM_MetalSmooth.png) Assets/Models/Mahalle019/ altında saklanmakta; hiyerarşik çalışma zamanı kopyaları (65 adet .emh v2 + dokular) Assets/StreamingAssets/CustomModels/Mahalle019/ üzerinden yüklenmektedir. Yenilenen 28 eski tekrarlı FBX (Mahalle-FBX, UploadedModels/Apartman-MustakilEv, Erisilebilirlik-Modelleri 02-11, LandscapePack 7 parça, BebekArabasi, VoleybolTopu, Santiye/Kamyon) kaldırılmış; 80+ puan alan D4 otobüs (belediye_otobusu_unity_fixed + .emb rampa), 01-Bina-Giris-Rampasi, Kepce, Isci, AccessTeam, MaleWalkers/FemaleWalkers ve Isitme_Sag/Sol modelleri korunmuştur.

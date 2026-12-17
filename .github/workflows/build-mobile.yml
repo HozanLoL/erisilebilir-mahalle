@@ -1,0 +1,268 @@
+name: Build iOS IPA & Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_ios:
+        description: 'iOS imzasız .ipa derle (Sideloadly / AltStore için)'
+        required: true
+        type: boolean
+        default: true
+      build_android:
+        description: 'Android .apk derle'
+        required: true
+        type: boolean
+        default: true
+      app_version:
+        description: 'Uygulama sürümü'
+        required: true
+        type: string
+        default: '0.2.0'
+      build_number:
+        description: 'Build / VersionCode numarası'
+        required: true
+        type: string
+        default: '20'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  export-ios-xcode:
+    name: Export iOS Xcode Project (Linux)
+    if: ${{ inputs.build_ios }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check Unity license secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ] && [ -z "$UNITY_SERIAL" ]; then
+            echo "::error::UNITY_LICENSE (veya UNITY_SERIAL) GitHub Actions Secret tanımlı değil. Settings -> Secrets and variables -> Actions altında UNITY_LICENSE, UNITY_EMAIL ve UNITY_PASSWORD ekleyin."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore Unity Library cache (iOS)
+        uses: actions/cache/restore@v4
+        id: cache-ios
+        with:
+          path: Library
+          key: Library-v1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-v1-iOS-
+
+      - name: Export iOS Xcode project
+        uses: game-ci/unity-builder@v6
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: iOS
+          unityVersion: auto
+          buildName: ErisilebilirMahalle
+          buildsPath: build
+          versioning: Custom
+          version: ${{ inputs.app_version }}
+          allowDirtyBuild: true
+
+      - name: Save Unity Library cache (iOS)
+        if: steps.cache-ios.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: Library
+          key: ${{ steps.cache-ios.outputs.cache-primary-key }}
+
+      - name: Pack exported Xcode project
+        shell: bash
+        run: |
+          XCODEPROJ=$(find build -name "Unity-iPhone.xcodeproj" -type d | head -n 1)
+          if [ -z "$XCODEPROJ" ]; then
+            echo "::error::Unity-iPhone.xcodeproj build çıktısı içinde bulunamadı."
+            find build -maxdepth 4 || true
+            exit 1
+          fi
+          XCODE_DIR=$(dirname "$XCODEPROJ")
+          echo "Packing Xcode project from: $XCODE_DIR"
+          tar -C "$XCODE_DIR" -cf "$RUNNER_TEMP/ios-xcode.tar" .
+          ls -lh "$RUNNER_TEMP/ios-xcode.tar"
+
+      - name: Upload Xcode project tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: ${{ runner.temp }}/ios-xcode.tar
+          retention-days: 1
+
+  package-ios-ipa:
+    name: Build Unsigned iOS .ipa (macOS)
+    needs: export-ios-xcode
+    if: ${{ inputs.build_ios }}
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Download Xcode project tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: ${{ runner.temp }}/ios-download
+
+      - name: Prepare Xcode project and version info
+        shell: bash
+        env:
+          APP_VERSION: ${{ inputs.app_version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/xcode-proj"
+          tar -xf "$RUNNER_TEMP/ios-download/ios-xcode.tar" -C "$RUNNER_TEMP/xcode-proj"
+          find "$RUNNER_TEMP/xcode-proj" -name "*.sh" -exec chmod +x {} +
+          while IFS= read -r mfp; do
+            printf '#!/bin/sh\nexit 0\n' > "$mfp"
+            chmod +x "$mfp"
+            echo "Neutralized $mfp"
+          done < <(find "$RUNNER_TEMP/xcode-proj" -name "MapFileParser.sh" -type f)
+          if [ -f "$RUNNER_TEMP/xcode-proj/Info.plist" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$RUNNER_TEMP/xcode-proj/Info.plist" || \
+              /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $APP_VERSION" "$RUNNER_TEMP/xcode-proj/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$RUNNER_TEMP/xcode-proj/Info.plist" || \
+              /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$RUNNER_TEMP/xcode-proj/Info.plist"
+          fi
+
+      - name: Build unsigned iOS app with xcodebuild
+        shell: bash
+        run: |
+          xcodebuild \
+            -project "$RUNNER_TEMP/xcode-proj/Unity-iPhone.xcodeproj" \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ENABLE_BITCODE=NO \
+            build
+
+      - name: Package unsigned .ipa
+        shell: bash
+        env:
+          APP_VERSION: ${{ inputs.app_version }}
+        run: |
+          APP_PATH=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::Derlenen .app bulunamadı."
+            ls -la "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" || true
+            exit 1
+          fi
+          if [ ! -d "$APP_PATH/Frameworks/UnityFramework.framework" ]; then
+            echo "::error::UnityFramework.framework .app paketinde bulunamadı."
+            ls -la "$APP_PATH" || true
+            exit 1
+          fi
+          STAGE_DIR="$RUNNER_TEMP/ipa-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR/Payload"
+          cp -RP "$APP_PATH" "$STAGE_DIR/Payload/"
+          IPA_OUT="$RUNNER_TEMP/Erisilebilir-Mahalle-${APP_VERSION}-iOS-unsigned.ipa"
+          (cd "$STAGE_DIR" && zip -r -y -q "$IPA_OUT" Payload)
+          unzip -tq "$IPA_OUT"
+          ls -lh "$IPA_OUT"
+
+      - name: Upload unsigned iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Erisilebilir-Mahalle-${{ inputs.app_version }}-iOS-IPA
+          path: ${{ runner.temp }}/Erisilebilir-Mahalle-${{ inputs.app_version }}-iOS-unsigned.ipa
+          retention-days: 30
+
+  build-android-apk:
+    name: Build Android .apk (Linux)
+    if: ${{ inputs.build_android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check Unity license secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ] && [ -z "$UNITY_SERIAL" ]; then
+            echo "::error::UNITY_LICENSE (veya UNITY_SERIAL) GitHub Actions Secret tanımlı değil. Settings -> Secrets and variables -> Actions altında UNITY_LICENSE, UNITY_EMAIL ve UNITY_PASSWORD ekleyin."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore Unity Library cache (Android)
+        uses: actions/cache/restore@v4
+        id: cache-android
+        with:
+          path: Library
+          key: Library-v1-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-v1-Android-
+
+      - name: Build Android APK
+        uses: game-ci/unity-builder@v6
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: Android
+          unityVersion: auto
+          buildName: ErisilebilirMahalle
+          buildsPath: build
+          androidExportType: androidPackage
+          versioning: Custom
+          version: ${{ inputs.app_version }}
+          androidVersionCode: ${{ inputs.build_number }}
+          allowDirtyBuild: true
+
+      - name: Save Unity Library cache (Android)
+        if: steps.cache-android.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: Library
+          key: ${{ steps.cache-android.outputs.cache-primary-key }}
+
+      - name: Verify generated APK
+        shell: bash
+        run: |
+          APK_FILE=$(find build/Android -name "*.apk" -type f | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::APK dosyası build/Android altında oluşturulamadı."
+            find build -maxdepth 4 || true
+            exit 1
+          fi
+          ls -lh "$APK_FILE"
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Erisilebilir-Mahalle-${{ inputs.app_version }}-Android-APK
+          path: build/Android/*.apk
+          retention-days: 30
